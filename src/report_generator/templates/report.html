@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ title }}</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        body {
+            padding: 20px;
+            background-color: #f8f9fa;
+        }
+        .report-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+        }
+        .report-header h1 {
+            margin: 0;
+            font-size: 1.8rem;
+            font-weight: 600;
+        }
+        .report-header .subtitle {
+            opacity: 0.9;
+            margin-top: 10px;
+        }
+        .stat-card {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        .stat-card.high-risk {
+            border-left: 4px solid #dc3545;
+        }
+        .stat-card.medium-risk {
+            border-left: 4px solid #ffc107;
+        }
+        .stat-card.low-risk {
+            border-left: 4px solid #28a745;
+        }
+        .stat-number {
+            font-size: 2.5rem;
+            font-weight: 700;
+            color: #333;
+        }
+        .stat-label {
+            color: #666;
+            font-size: 0.9rem;
+            margin-top: 5px;
+        }
+        .risk-table {
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+            overflow: hidden;
+        }
+        .risk-table th {
+            background-color: #f8f9fa;
+            font-weight: 600;
+            color: #333;
+            border-bottom: 2px solid #dee2e6;
+        }
+        .risk-table td {
+            vertical-align: middle;
+        }
+        .risk-badge {
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 500;
+        }
+        .risk-badge.high {
+            background-color: #f8d7da;
+            color: #721c24;
+        }
+        .risk-badge.medium {
+            background-color: #fff3cd;
+            color: #856404;
+        }
+        .risk-badge.low {
+            background-color: #d4edda;
+            color: #155724;
+        }
+        .advice-item {
+            background: #f8f9fa;
+            border-left: 3px solid #667eea;
+            padding: 10px 15px;
+            margin: 8px 0;
+            border-radius: 0 5px 5px 0;
+            font-size: 0.9rem;
+        }
+        .chart-container {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+            margin-bottom: 20px;
+        }
+        .no-advice {
+            color: #999;
+            font-style: italic;
+        }
+        .probability-bar {
+            height: 8px;
+            background-color: #e9ecef;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+        .probability-fill {
+            height: 100%;
+            border-radius: 4px;
+            transition: width 0.3s ease;
+        }
+        .probability-fill.high {
+            background-color: #dc3545;
+        }
+        .probability-fill.medium {
+            background-color: #ffc107;
+        }
+        .probability-fill.low {
+            background-color: #28a745;
+        }
+    </style>
+</head>
+<body>
+    <div class="container-fluid">
+        <!-- 报告标题 -->
+        <div class="report-header">
+            <h1>{{ title }}</h1>
+            <div class="subtitle">
+                <span>生成时间：{{ generate_time }}</span>
+                <span class="ms-3">报告类型：医保拒付风险预测</span>
+            </div>
+        </div>
+
+        <!-- 统计摘要 -->
+        <div class="row mb-4">
+            <div class="col-md-3">
+                <div class="stat-card high-risk">
+                    <div class="stat-number text-danger">{{ summary.high_risk }}</div>
+                    <div class="stat-label">高风险病例</div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="stat-card medium-risk">
+                    <div class="stat-number text-warning">{{ summary.medium_risk }}</div>
+                    <div class="stat-label">中风险病例</div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="stat-card low-risk">
+                    <div class="stat-number text-success">{{ summary.low_risk }}</div>
+                    <div class="stat-label">低风险病例</div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="stat-card">
+                    <div class="stat-number">{{ summary.total }}</div>
+                    <div class="stat-label">总病例数</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 风险分布图和 TOP10 高风险病例 -->
+        <div class="row mb-4">
+            <div class="col-md-4">
+                <div class="chart-container">
+                    <h5 class="mb-3">风险分布</h5>
+                    <canvas id="riskPieChart"></canvas>
+                </div>
+            </div>
+            <div class="col-md-8">
+                <div class="chart-container">
+                    <h5 class="mb-3">TOP 10 高风险病例概率</h5>
+                    <canvas id="topRiskBarChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- 高风险病例详情表格 -->
+        <div class="risk-table mb-4">
+            <div class="card">
+                <div class="card-header bg-white">
+                    <h5 class="mb-0">TOP 20 高风险病例详情</h5>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>排名</th>
+                                    <th>病例ID</th>
+                                    <th>风险概率</th>
+                                    <th>风险等级</th>
+                                    <th>主要诊断</th>
+                                    <th>住院天数</th>
+                                    <th>总费用</th>
+                                    <th>药品占比</th>
+                                    <th>高风险药品</th>
+                                    <th>整改建议</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for case in top_cases %}
+                                <tr>
+                                    <td>{{ loop.index }}</td>
+                                    <td><strong>{{ case.case_id }}</strong></td>
+                                    <td>
+                                        <div class="d-flex align-items-center">
+                                            <span class="me-2">{{ "%.1f"|format(case.probability * 100) }}%</span>
+                                            <div class="probability-bar" style="width: 60px;">
+                                                <div class="probability-fill {% if case.risk_tier == '高风险' %}high{% elif case.risk_tier == '中风险' %}medium{% else %}low{% endif %}"
+                                                     style="width: {{ case.probability * 100 }}%"></div>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        {% if case.risk_tier == '高风险' %}
+                                        <span class="risk-badge high">高风险</span>
+                                        {% elif case.risk_tier == '中风险' %}
+                                        <span class="risk-badge medium">中风险</span>
+                                        {% else %}
+                                        <span class="risk-badge low">低风险</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ case.diagnosis_main or '未知' }}</td>
+                                    <td>{{ case.los or '-' }}</td>
+                                    <td>{{ "%.2f"|format(case.total_cost) if case.total_cost else '-' }}</td>
+                                    <td>{{ "%.1f"|format(case.drug_ratio * 100) }}%{% if case.drug_ratio > 0.5 %} ⚠️{% endif %}</td>
+                                    <td>{{ case.high_risk_drug_flag or '无' }}</td>
+                                    <td>
+                                        {% if case.advice %}
+                                        <ul class="list-unstyled mb-0 small">
+                                            {% for advice in case.advice[:2] %}
+                                            <li class="advice-item">{{ advice }}</li>
+                                            {% endfor %}
+                                        </ul>
+                                        {% else %}
+                                        <span class="no-advice">暂无建议</span>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 附加信息 -->
+        <div class="row">
+            <div class="col-md-12">
+                <div class="chart-container">
+                    <h5 class="mb-3">统计信息</h5>
+                    <div class="row">
+                        <div class="col-md-4">
+                            <p class="mb-1"><strong>平均风险概率：</strong> {{ "%.2f"|format(summary.avg_probability * 100) }}%</p>
+                        </div>
+                        <div class="col-md-4">
+                            <p class="mb-1"><strong>最高风险概率：</strong> {{ "%.2f"|format(summary.max_probability * 100) }}%</p>
+                        </div>
+                        <div class="col-md-4">
+                            <p class="mb-1"><strong>高风险占比：</strong> {{ "%.1f"|format(summary.high_risk_ratio * 100) }}%</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 页脚 -->
+        <div class="text-center text-muted mt-4 mb-2">
+            <small>本报告由 医保拒付预测警报器 自动生成 | 仅供内部参考</small>
+        </div>
+    </div>
+
+    <script>
+        // 风险分布饼图
+        const pieCtx = document.getElementById('riskPieChart').getContext('2d');
+        new Chart(pieCtx, {
+            type: 'pie',
+            data: {
+                labels: ['高风险', '中风险', '低风险'],
+                datasets: [{
+                    data: [
+                        {{ summary.high_risk }},
+                        {{ summary.medium_risk }},
+                        {{ summary.low_risk }}
+                    ],
+                    backgroundColor: [
+                        '#dc3545',
+                        '#ffc107',
+                        '#28a745'
+                    ],
+                    borderWidth: 0
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: {
+                    legend: {
+                        position: 'bottom'
+                    }
+                }
+            }
+        });
+
+        // TOP 10 高风险病例条形图
+        const barCtx = document.getElementById('topRiskBarChart').getContext('2d');
+        const topCases = {{ top_cases_json | safe }};
+        const top10 = topCases.slice(0, 10);
+        new Chart(barCtx, {
+            type: 'bar',
+            data: {
+                labels: top10.map(c => c.case_id),
+                datasets: [{
+                    label: '拒付概率',
+                    data: top10.map(c => (c.probability * 100).toFixed(1)),
+                    backgroundColor: top10.map(c => {
+                        if (c.risk_tier === '高风险') return '#dc3545';
+                        if (c.risk_tier === '中风险') return '#ffc107';
+                        return '#28a745';
+                    }),
+                    borderRadius: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        max: 100,
+                        title: {
+                            display: true,
+                            text: '概率 (%)'
+                        }
+                    },
+                    x: {
+                        title: {
+                            display: true,
+                            text: '病例ID'
+                        }
+                    }
+                },
+                plugins: {
+                    legend: {
+                        display: false
+                    }
+                }
+            }
+        });
+    </script>
+</body>
+</html>
